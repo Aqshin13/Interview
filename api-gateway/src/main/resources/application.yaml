@@ -1,0 +1,12 @@
+spring:
+  application:
+    name: api-gateway
+server:
+  port: 9090
+  ssl:
+    enabled: true
+    key-store: classpath:keystore.p12
+    key-store-password: 111111
+    key-store-type: PKCS12
+    key-alias: secureapp
+    forward-headers-strategy: framework
