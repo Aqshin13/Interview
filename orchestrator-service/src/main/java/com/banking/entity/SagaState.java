@@ -32,7 +32,6 @@ public class SagaState {
 
     private String payload;
 
-    private int retryCount;
     private LocalDateTime lastUpdatedAt;
 
     public enum SagaType {

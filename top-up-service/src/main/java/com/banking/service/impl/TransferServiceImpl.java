@@ -26,6 +26,8 @@ public class TransferServiceImpl {
     private final KafkaTemplate<String, Event> producer;
     private final OutboxService outboxService;
     private final ObjectMapper objectMapper;
+
+
     public List<TransactionDTO> getAll(long customerId) {
         return repository.
                 findAllByReceiverOrSender(customerId, customerId)
@@ -68,39 +70,41 @@ public class TransferServiceImpl {
 
     @Transactional(rollbackOn = Exception.class)
     public void onFAILED(ResultEvent event) {
-        TransferTransaction transferTransaction = repository.findById(event.transactionId()).orElseThrow(
-                () -> new RuntimeException("Transaction is not found")
-        );
-        transferTransaction.setStatus(TransferTransaction.TransactionStatus.FAILED);
-        repository.save(transferTransaction);
 
-        Outbox outbox = Outbox.builder()
-                .aggregateType("top-up-finish-topic")
-                .type("topUpFailedFinished")
-                .aggregateId(event.transactionId()+"TOPUP")
-                .payload(objectMapper.writeValueAsString(event))
-                .build();
-        outboxService.saveSuccess(outbox);
+        handler(event,TransferTransaction.TransactionStatus.FAILED,
+                "topUpFailedFinished");
+
     }
 
 
     @Transactional(rollbackOn = Exception.class)
     public void onSUCCESS(ResultEvent event) {
+        handler(event,TransferTransaction.TransactionStatus.SUCCESS,
+                "topUpSuccessFinished");
+
+    }
+
+
+
+    private void handler(ResultEvent event, TransferTransaction.TransactionStatus status,String eventType){
         TransferTransaction transferTransaction = repository.findById(event.transactionId()).orElseThrow(
                 () -> new RuntimeException("Transaction is not found")
         );
-        transferTransaction.setStatus(TransferTransaction.TransactionStatus.SUCCESS);
+        transferTransaction.setStatus(status);
         repository.save(transferTransaction);
 
         Outbox outbox = Outbox.builder()
                 .aggregateType("top-up-finish-topic")
-                .type("topUpSuccessFinished")
+                .type(eventType)
                 .aggregateId(event.transactionId()+"TOPUP")
                 .payload(objectMapper.writeValueAsString(event))
                 .build();
 
         outboxService.saveSuccess(outbox);
+
+
     }
+
 
 
 }

@@ -1,7 +1,7 @@
 package com.banking.consumer;
 
 import com.banking.dto.event.ResultEvent;
-import com.banking.service.TransactionService;
+import com.banking.service.PurchaseServiceInter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -15,7 +15,7 @@ import tools.jackson.databind.ObjectMapper;
 @Slf4j
 public class PurchaseResultConsumer {
 
-    private final TransactionService service;
+    private final PurchaseServiceInter service;
     private final KafkaTemplate<String, Object> kafkaTemplate;
     private final ObjectMapper objectMapper;
 
@@ -25,9 +25,9 @@ public class PurchaseResultConsumer {
                 .readValue(objectMapper.readValue(record.value(), String.class),
                         ResultEvent.class);
         if (event.isSuccess()) {
-            service.onSUCCESSPurchase(event);
+            service.purchaseOnSuccess(event);
         } else {
-            service.onFAILEDPurchase(event);
+            service.purchaseOnFailed(event);
         }
 
     }

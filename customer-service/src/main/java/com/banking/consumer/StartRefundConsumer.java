@@ -6,6 +6,7 @@ import com.banking.dto.event.ResultEvent;
 import com.banking.entity.Outbox;
 import com.banking.service.impl.OutboxService;
 import com.banking.service.inter.CustomerServiceInter;
+import com.banking.service.inter.TransferServiceInter;
 import com.banking.util.ConvertUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,9 +28,7 @@ import tools.jackson.databind.ObjectMapper;
 public class StartRefundConsumer {
 
 
-    private final CustomerServiceInter customerServiceInter;
-    private final ObjectMapper objectMapper;
-    private OutboxService service;
+    private final TransferServiceInter transferServiceInter;
 
 
     @RetryableTopic(
@@ -43,7 +42,7 @@ public class StartRefundConsumer {
             groupId = "customer-service-group")
     public void consume(ConsumerRecord<String, String> record) {
         log.info("Refund is started {}", record);
-        customerServiceInter.processRefund(ConvertUtil.convertToEvent(record));
+        transferServiceInter.processRefund(ConvertUtil.convertToEvent(record));
         log.info("Refund is finished successfully {}", record);
 
     }
@@ -52,19 +51,7 @@ public class StartRefundConsumer {
 
     @DltHandler
     public void handleDlt(ConsumerRecord<String, String> record) {
-        Event event= ConvertUtil.convertToEvent(record);
-        log.error("Error is occurred when transfer {}", event);
-        Outbox outbox = Outbox.builder()
-                .aggregateType("refund-result-topic")
-                .type("failedRefund")
-                .aggregateId(event.transactionId().toString())
-                .payload(objectMapper.writeValueAsString(new ResultEvent(event
-                        .transactionId(),
-                        event.senderId(),
-                        event.receiverId(),
-                        event.amount(), false)))
-                .build();
-        service.saveFailed(outbox);
+        log.error("Error is occurred when refund {}", record);
 
     }
 

@@ -12,15 +12,8 @@ public interface CustomerServiceInter {
 
     CustomerResponse save(CustomerSaveRequest request);
 
-     void  processTransfer(Event event);
-
-    void processPurchase(Event event);
-
-    void processRefund(Event event);
-
      Customer findByGSM(String gsm);
 
-    public CustomerHistory getCustomer(long id);
+     CustomerHistory getCustomer(long id);
 
-    BalanceResponse getBalance(Long id);
 }

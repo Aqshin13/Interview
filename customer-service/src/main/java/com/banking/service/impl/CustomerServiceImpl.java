@@ -33,12 +33,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class CustomerServiceImpl implements CustomerServiceInter {
 
-    private final KafkaTemplate<String, Object> producer;
     private final CustomerRepository repository;
     private final CustomerMapper customerMapper;
-    private final OutboxService service;
-    private final ObjectMapper objectMapper;
-    private final InboxRepository inboxRepository;
     private final TopupServiceClient topupServiceClient;
     private final PurchaseServiceClient purchaseServiceClient;
 
@@ -58,7 +54,7 @@ public class CustomerServiceImpl implements CustomerServiceInter {
     @Override
     public CustomerHistory getCustomer(long id) {
         Customer customer = repository.findById(id)
-                .orElseThrow(()->new CustomerNotFoundException("Customer is not found"));
+                .orElseThrow(() -> new CustomerNotFoundException("Customer is not found"));
 
         System.out.println(customer.getBalance());
         List<Transaction> topops = topupServiceClient.getAllTopUp(id);
@@ -73,147 +69,6 @@ public class CustomerServiceImpl implements CustomerServiceInter {
                 .build();
 
     }
-
-
-    @Override
-    @Transactional(rollbackOn = Exception.class)
-    public void processTransfer(Event event) {
-
-        if (inboxRepository.existsByMessageId(event.transactionId() + "TOPUP")) {
-            return;
-        }
-
-        try {
-            transferMoney(event);
-            Outbox outbox = Outbox.builder()
-                    .aggregateType("top-up-result-topic")
-                    .type("successTopup")
-                    .aggregateId(event.transactionId().toString())
-                    .payload(objectMapper.writeValueAsString(new ResultEvent(event
-                            .transactionId(),
-                            event.senderId(),
-                            event.receiverId(),
-                            event.amount(), true)))
-                    .build();
-            service.saveSuccess(outbox);
-            inboxRepository.save(Inbox.builder().messageId(event.transactionId() + "TOPUP").build());
-        } catch (CustomerNotFoundException | InsufficientBalanceException exception) {
-            Outbox outbox = Outbox.builder()
-                    .aggregateType("top-up-result-topic")
-                    .type("failedTopup")
-                    .aggregateId(event.transactionId().toString())
-                    .payload(objectMapper.writeValueAsString(new ResultEvent(event
-                            .transactionId(),
-                            event.senderId(),
-                            event.receiverId(),
-                            event.amount(), false)))
-                    .build();
-            service.saveFailed(outbox);
-        }
-
-
-    }
-
-    @Override
-    @Transactional(rollbackOn = Exception.class)
-    public void processPurchase(Event event) {
-        if (inboxRepository.existsByMessageId(event.transactionId() + "PURCHASE")) {
-            return;
-        }
-
-        try {
-            transferMoney(event);
-            Outbox outbox = Outbox.builder()
-                    .aggregateType("purchase-result-topic")
-                    .type("successPurchase")
-                    .aggregateId(event.transactionId().toString())
-                    .payload(objectMapper.writeValueAsString(new ResultEvent(event
-                            .transactionId(),
-                            event.senderId(),
-                            event.receiverId(),
-                            event.amount(), true)))
-                    .build();
-            service.saveSuccess(outbox);
-            inboxRepository.save(Inbox.builder().messageId(event.transactionId() + "PURCHASE").build());
-
-        } catch (CustomerNotFoundException | InsufficientBalanceException exception) {
-            Outbox outbox = Outbox.builder()
-                    .aggregateType("purchase-result-topic")
-                    .type("failedPurchase")
-                    .aggregateId(event.transactionId().toString())
-                    .payload(objectMapper.writeValueAsString(new ResultEvent(event
-                            .transactionId(),
-                            event.senderId(),
-                            event.receiverId(),
-                            event.amount(), false)))
-                    .build();
-            service.saveFailed(outbox);
-        }
-    }
-
-    @Override
-    @Transactional(rollbackOn = Exception.class)
-    public void processRefund(Event event) {
-        if (inboxRepository.existsByMessageId(event.transactionId() + "REFUND")) {
-            return;
-        }
-        try {
-            transferMoney(event);
-            Outbox outbox = Outbox.builder()
-                    .aggregateType("refund-result-topic")
-                    .type("successRefund")
-                    .aggregateId(event.transactionId().toString())
-                    .payload(objectMapper.writeValueAsString(new ResultEvent(event
-                            .transactionId(),
-                            event.senderId(),
-                            event.receiverId(),
-                            event.amount(), true)))
-                    .build();
-            service.saveSuccess(outbox);
-            inboxRepository.save(Inbox.builder().messageId(event.transactionId() + "REFUND").build());
-
-        } catch (RuntimeException exception) {
-            Outbox outbox = Outbox.builder()
-                    .aggregateType("refund-result-topic")
-                    .type("failedRefund")
-                    .aggregateId(event.transactionId().toString())
-                    .payload(objectMapper.writeValueAsString(new ResultEvent(event
-                            .transactionId(),
-                            event.senderId(),
-                            event.receiverId(),
-                            event.amount(), false)))
-                    .build();
-            service.saveFailed(outbox);
-
-
-        }
-    }
-
-    @Override
-    public BalanceResponse getBalance(Long id) {
-        Customer customer = repository.findById(id)
-                .orElseThrow(() -> new CustomerNotFoundException("Customer is not found"));
-        return customerMapper.mapToBalanceResponseFromEntity(customer);
-    }
-
-
-
-
-    private void transferMoney(Event event) {
-        Customer sender = repository.findById(event.senderId())
-                .orElseThrow(() -> new CustomerNotFoundException("Customer is not found"));
-        Customer receiver = repository.findById(event.receiverId())
-                .orElseThrow(() -> new CustomerNotFoundException("Customer is not found"));
-        if (event.amount().compareTo(sender.getBalance()) > 0) {
-            log.error("Balance is not enough {}", event.amount());
-            throw new InsufficientBalanceException("Balance is not enough");
-        }
-        sender.setBalance(sender.getBalance().subtract(event.amount()));
-        receiver.setBalance(receiver.getBalance().add(event.amount()));
-        repository.saveAll(List.of(sender, receiver));
-    }
-
-
 
 
 

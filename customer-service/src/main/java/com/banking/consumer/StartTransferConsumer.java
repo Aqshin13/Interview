@@ -9,6 +9,7 @@ import com.banking.exception.CustomerNotFoundException;
 import com.banking.exception.InsufficientBalanceException;
 import com.banking.service.impl.OutboxService;
 import com.banking.service.inter.CustomerServiceInter;
+import com.banking.service.inter.TransferServiceInter;
 import com.banking.util.ConvertUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,10 +30,7 @@ import tools.jackson.databind.ObjectMapper;
 @Slf4j
 public class StartTransferConsumer {
 
-    private final CustomerServiceInter customerServiceInter;
-    private final KafkaTemplate<String, Long> producer;
-    private final OutboxService service;
-    private final ObjectMapper objectMapper;
+    private final TransferServiceInter transferServiceInter;
 
     @RetryableTopic(
             attempts = "4",
@@ -47,7 +45,7 @@ public class StartTransferConsumer {
 
         Event event=ConvertUtil.convertToEvent(record);
         log.info("Transfer is started {}", record);
-        customerServiceInter
+        transferServiceInter
                 .processTransfer(event);
         log.info("Transfer is finished successfully {}", record);
 
@@ -56,20 +54,7 @@ public class StartTransferConsumer {
 
     @DltHandler
     public void handleDlt(ConsumerRecord<String, String> record) {
-        Event event= ConvertUtil.convertToEvent(record);
-        log.error("Error is occurred when transfer {}", event);
-        Outbox outbox = Outbox.builder()
-                .aggregateType("top-up-result-topic")
-                .type("failedTopup")
-                .aggregateId(event.transactionId().toString())
-                .payload(objectMapper.writeValueAsString(new ResultEvent(event
-                        .transactionId(),
-                        event.senderId(),
-                        event.receiverId(),
-                        event.amount(), false)))
-                .build();
-        service.saveFailed(outbox);
-
+        log.error("Error is occurred when transfer {}", record);
     }
 
 

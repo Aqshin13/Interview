@@ -28,193 +28,144 @@ public class ManageServiceImpl implements ManageServiceInter {
     private final ObjectMapper objectMapper;
     private final OutboxService outboxService;
 
-    @Transactional(rollbackFor = Exception.class)
-    public void handleTopUpCreate(Event event) {
-        log.info("[SAGA START] TOPUP: {}", event.transactionId());
+    private void handleCreate(Event event,
+                              SagaState.SagaStep step,
+                              SagaState.SagaType type,
+                              String topicName,
+                              String eventType,
+                              String suffix){
+
+        log.info(suffix+" [SAGA START] : {}", event.transactionId());
         if (sagaRepository.findByBusinessIdAndSagaType(String.valueOf(event
-                .transactionId()), SagaState.SagaType.TOPUP_SAGA).isPresent()) {
-            log.warn("[SAGA SKIP] Artıq mövcuddur. TOPUP : {}", event.transactionId());
+                .transactionId()), type).isPresent()) {
+            log.warn(suffix+" [SAGA SKIP] Artıq mövcuddur.  : {}", event.transactionId());
             return;
         }
         SagaState saga = SagaState.builder()
                 .businessId(event.transactionId().toString())
-                .currentStep(SagaState.SagaStep.TOPUP_REQUESTED)
-                .sagaType(SagaState.SagaType.TOPUP_SAGA)
+                .currentStep(step)
+                .sagaType(type)
                 .status(SagaState.SagaStatus.STARTED)
                 .payload(objectMapper.writeValueAsString(event))
-                .retryCount(0)
                 .lastUpdatedAt(LocalDateTime.now())
                 .build();
         sagaRepository.save(saga);
 
         Outbox outbox = Outbox.builder()
-                .aggregateType("topup-processing-topic")
-                .type("topUpProcessing")
-                .aggregateId(event.transactionId() + "TOPUP")
+                .aggregateType(topicName)
+                .type(eventType)
+                .aggregateId(event.transactionId() + suffix)
                 .payload(objectMapper.writeValueAsString(event))
                 .build();
 
         outboxService.saveSuccess(outbox);
+    }
+
+    public void handleResult(ResultEvent event,
+                             SagaState.SagaType sagaType,
+                             SagaState.SagaStep firstStep,
+                             SagaState.SagaStep successStep,
+                             SagaState.SagaStep failedStep,
+                             String topicName,
+                             String successType,
+                             String failedType,
+                             String suffix
+    ){
+        SagaState sagaState = sagaRepository
+                .findByBusinessIdAndSagaType(event.transactionId().toString(),
+                        sagaType).get();
+        if (sagaState.getCurrentStep() != firstStep) {
+            log.warn(suffix+" [SAGA SKIP] Step: {}", sagaState.getCurrentStep());
+            return;
+        }
+        if (event.isSuccess()) {
+            updateSaga(sagaState, successStep, SagaState.SagaStatus.IN_PROGRESS);
+            log.info(suffix+" [SAGA COMPLETING] : {}", event.transactionId());
+            Outbox outbox = Outbox.builder()
+                    .aggregateType(topicName)
+                    .type(successType)
+                    .aggregateId(event.transactionId() + suffix)
+                    .payload(objectMapper.writeValueAsString(event))
+                    .build();
+            outboxService.saveSuccess(outbox);
+        } else {
+            updateSaga(sagaState, failedStep, SagaState.SagaStatus.FAILED);
+            Outbox outbox = Outbox.builder()
+                    .aggregateType(topicName)
+                    .type(failedType)
+                    .aggregateId(event.transactionId() + suffix)
+                    .payload(objectMapper.writeValueAsString(event))
+                    .build();
+            outboxService.saveSuccess(outbox);
+        }
+
+    }
+
+
+
+    @Transactional(rollbackFor = Exception.class)
+    public void handleTopUpCreate(Event event) {
+      handleCreate(event,
+              SagaState.SagaStep.TOPUP_REQUESTED,
+              SagaState.SagaType.TOPUP_SAGA,
+              "topup-processing-topic",
+              "topUpProcessing",
+              "TOPUP");
+    }
+
+
+    @Transactional(rollbackFor = Exception.class)
+    public void handlePurchaseCreate(Event event) {
+        handleCreate(event,
+                SagaState.SagaStep.PURCHASE_REQUESTED,
+                SagaState.SagaType.PURCHASE_SAGA,
+                "purchase-processing-topic",
+                "purchaseProcessing",
+                "PURCHASE");
+    }
+
+
+
+
+    @Transactional(rollbackFor = Exception.class)
+    public void handleRefundCreate(Event event) {
+        handleCreate(event,
+                SagaState.SagaStep.REFUND_REQUESTED,
+                SagaState.SagaType.REFUND_SAGA,
+                "refund-processing-topic",
+                "refundProcessing",
+                "REFUND");
     }
 
 
     @Transactional(rollbackFor = Exception.class)
     public void handleResultTopUp(ResultEvent event) {
-        SagaState sagaState = sagaRepository.findByBusinessIdAndSagaType(event.transactionId().toString(),
-                SagaState.SagaType.TOPUP_SAGA).get();
-        if (sagaState.getCurrentStep() != SagaState.SagaStep.TOPUP_REQUESTED) {
-            log.warn("[SAGA SKIP] Step: {}", sagaState.getCurrentStep());
-            return;
-        }
-        if (event.isSuccess()) {
-            updateSaga(sagaState, SagaState.SagaStep.TOPUP_COMPLETING, SagaState.SagaStatus.IN_PROGRESS);
-            log.info("[SAGA COMPLETING] TOPUP: {}", event.transactionId());
-            Outbox outbox = Outbox.builder()
-                    .aggregateType("topup-result-processing-topic")
-                    .type("topUpCompleting")
-                    .aggregateId(event.transactionId() + "TOPUP")
-                    .payload(objectMapper.writeValueAsString(event))
-                    .build();
-            outboxService.saveSuccess(outbox);
-        } else {
-            updateSaga(sagaState, SagaState.SagaStep.TOPUP_CANCELLING, SagaState.SagaStatus.FAILED);
-            Outbox outbox = Outbox.builder()
-                    .aggregateType("topup-result-processing-topic")
-                    .type("topUpCanceling")
-                    .aggregateId(event.transactionId() + "TOPUP")
-                    .payload(objectMapper.writeValueAsString(event))
-                    .build();
-            outboxService.saveSuccess(outbox);
-        }
+        handleResult(event,SagaState.SagaType.TOPUP_SAGA,
+                SagaState.SagaStep.TOPUP_REQUESTED,SagaState.SagaStep.TOPUP_COMPLETING,
+                SagaState.SagaStep.TOPUP_CANCELLING,"topup-result-processing-topic",
+                "topUpCompleting","topUpCanceling","TOPUP"
+                );
     }
 
-    // yuxaridaki kodlar topup-a xidmet edir
-    @Transactional(rollbackFor = Exception.class)
-    public void handlePurchaseCreate(Event event) {
-        log.info("[SAGA START] PURCHASE_SAGA: {}", event.transactionId());
-        if (sagaRepository.findByBusinessIdAndSagaType(String.valueOf(event
-                .transactionId()), SagaState.SagaType.PURCHASE_SAGA).isPresent()) {
-            log.warn("[SAGA SKIP] Artıq mövcuddur. PURCHASE_SAGA : {}", event.transactionId());
-            return;
-        }
-        SagaState saga = SagaState.builder()
-                .businessId(event.transactionId().toString())
-                .currentStep(SagaState.SagaStep.PURCHASE_REQUESTED)
-                .sagaType(SagaState.SagaType.PURCHASE_SAGA)
-                .status(SagaState.SagaStatus.STARTED)
-                .payload(objectMapper.writeValueAsString(event))
-                .retryCount(0)
-                .lastUpdatedAt(LocalDateTime.now())
-                .build();
-        sagaRepository.save(saga);
 
-        Outbox outbox = Outbox.builder()
-                .aggregateType("purchase-processing-topic")
-                .type("purchaseProcessing")
-                .aggregateId(event.transactionId() + "PURCHASE")
-                .payload(objectMapper.writeValueAsString(event))
-                .build();
-        outboxService.saveSuccess(outbox);
-
-    }
 
     @Transactional(rollbackFor = Exception.class)
     public void handleResultPurchase(ResultEvent event) {
-
-        SagaState sagaState = sagaRepository.findByBusinessIdAndSagaType(event.transactionId().toString(),
-                SagaState.SagaType.PURCHASE_SAGA).get();
-        if (sagaState.getCurrentStep() != SagaState.SagaStep.PURCHASE_REQUESTED) {
-            log.warn("[SAGA SKIP] Step: {}", sagaState.getCurrentStep());
-            return;
-        }
-        if (event.isSuccess()) {
-            updateSaga(sagaState, SagaState.SagaStep.PURCHASE_COMPLETING, SagaState.SagaStatus.IN_PROGRESS);
-            log.info("[SAGA COMPLETED] PURCHASE: {}", event.transactionId());
-            Outbox outbox = Outbox.builder()
-                    .aggregateType("purchase-result-processing-topic")
-                    .type("purchaseCompleting")
-                    .aggregateId(event.transactionId() + "PURCHASE")
-                    .payload(objectMapper.writeValueAsString(event))
-                    .build();
-            outboxService.saveSuccess(outbox);
-
-        } else {
-            updateSaga(sagaState, SagaState.SagaStep.PURCHASE_CANCELLING, SagaState.SagaStatus.FAILED);
-            Outbox outbox = Outbox.builder()
-                    .aggregateType("purchase-result-processing-topic")
-                    .type("purchaseCanceling")
-                    .aggregateId(event.transactionId() + "PURCHASE")
-                    .payload(objectMapper.writeValueAsString(event))
-                    .build();
-            outboxService.saveSuccess(outbox);
-        }
-
-
+        handleResult(event,SagaState.SagaType.PURCHASE_SAGA,
+                SagaState.SagaStep.PURCHASE_REQUESTED,SagaState.SagaStep.PURCHASE_COMPLETING,
+                SagaState.SagaStep.PURCHASE_CANCELLING,"purchase-result-processing-topic",
+                "purchaseCompleting","purchaseCanceling","PURCHASE"
+        );
     }
 
-    // yuxaridakilar purchase ucundur
-
-    @Transactional(rollbackFor = Exception.class)
-    public void handleRefundCreate(Event event) {
-        log.info("[SAGA START] REFUND: {}", event.transactionId());
-        if (sagaRepository.findByBusinessIdAndSagaType(String.valueOf(event
-                .transactionId()), SagaState.SagaType.REFUND_SAGA).isPresent()) {
-            log.warn("[SAGA SKIP] Artıq mövcuddur. REFUND : {}", event.transactionId());
-            return;
-        }
-        SagaState saga = SagaState.builder()
-                .businessId(event.transactionId().toString())
-                .currentStep(SagaState.SagaStep.REFUND_REQUESTED)
-                .sagaType(SagaState.SagaType.REFUND_SAGA)
-                .status(SagaState.SagaStatus.STARTED)
-                .payload(objectMapper.writeValueAsString(event))
-                .retryCount(0)
-                .lastUpdatedAt(LocalDateTime.now())
-                .build();
-        sagaRepository.save(saga);
-
-        Outbox outbox = Outbox.builder()
-                .aggregateType("refund-processing-topic")
-                .type("refundProcessing")
-                .aggregateId(event.transactionId() + "REFUND")
-                .payload(objectMapper.writeValueAsString(event))
-                .build();
-        outboxService.saveSuccess(outbox);
-
-
-    }
 
     @Transactional(rollbackFor = Exception.class)
     public void handleResultRefund(ResultEvent event) {
-        SagaState sagaState = sagaRepository.findByBusinessIdAndSagaType(event.transactionId().toString(),
-                SagaState.SagaType.REFUND_SAGA).get();
-        if (sagaState.getCurrentStep() != SagaState.SagaStep.REFUND_REQUESTED) {
-            log.warn("[SAGA SKIP] Step: {}", sagaState.getCurrentStep());
-            return;
-        }
-        if (event.isSuccess()) {
-            updateSaga(sagaState, SagaState.SagaStep.REFUND_COMPLETING, SagaState.SagaStatus.IN_PROGRESS);
-            log.info("[SAGA COMPLETED] REFUND: {}", event.transactionId());
-
-            Outbox outbox = Outbox.builder()
-                    .aggregateType("refund-result-processing-topic")
-                    .type("refundCompleting")
-                    .aggregateId(event.transactionId() + "REFUND")
-                    .payload(objectMapper.writeValueAsString(event))
-                    .build();
-            outboxService.saveSuccess(outbox);
-
-        } else {
-            updateSaga(sagaState, SagaState.SagaStep.REFUND_CANCELLING, SagaState.SagaStatus.FAILED);
-            Outbox outbox = Outbox.builder()
-                    .aggregateType("refund-result-processing-topic")
-                    .type("refundCanceling")
-                    .aggregateId(event.transactionId() + "REFUND")
-                    .payload(objectMapper.writeValueAsString(event))
-                    .build();
-            outboxService.saveSuccess(outbox);
-
-        }
+        handleResult(event,SagaState.SagaType.REFUND_SAGA,
+                SagaState.SagaStep.REFUND_REQUESTED,SagaState.SagaStep.REFUND_COMPLETING,
+                SagaState.SagaStep.REFUND_CANCELLING,"refund-result-processing-topic",
+                "refundCompleting","refundCanceling","REFUND"
+        );
     }
 
 

@@ -2,7 +2,7 @@ package com.banking.consumer;
 
 
 import com.banking.dto.event.ResultEvent;
-import com.banking.service.TransactionService;
+import com.banking.service.impl.RefundServiceImpl;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -15,7 +15,7 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 @Slf4j
 public class RefundResultConsumer {
-    private final TransactionService service;
+    private final RefundServiceImpl service;
     private final KafkaTemplate<String,Object> kafkaTemplate;
     private final ObjectMapper objectMapper;
 
@@ -25,9 +25,9 @@ public class RefundResultConsumer {
                 .readValue(objectMapper.readValue(record.value(), String.class),
                         ResultEvent.class);
         if (event.isSuccess()){
-            service.onSUCCESSRefund(event);
+            service.refundOnSuccess(event);
         }else{
-            service.onFAILEDRefund(event);
+            service.refundOnFailed(event);
         }
 
     }
