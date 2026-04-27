@@ -58,4 +58,22 @@ public class GlobalExceptionHandler {
     }
 
 
+
+    @ExceptionHandler(AuthException.class)
+    public ResponseEntity<ApiError> handleAuthException(AuthException
+                                                               exception
+            , HttpServletRequest request){
+
+        log.error("Auth error message: {}",exception.getMessage());
+        return ResponseEntity.status(500).body(
+                ApiError.builder()
+                        .time(new Date().getTime())
+                        .status(401)
+                        .message(exception.getMessage())
+                        .path(request.getRequestURI())
+                        .build()
+        );
+    }
+
+
 }

@@ -6,6 +6,7 @@ import com.banking.dto.event.Event;
 import com.banking.dto.event.ResultEvent;
 import com.banking.entity.Outbox;
 import com.banking.entity.Transaction;
+import com.banking.exception.AuthException;
 import com.banking.service.OutboxService;
 import com.banking.service.RefundServiceInter;
 import jakarta.transaction.Transactional;
@@ -69,7 +70,7 @@ public class RefundServiceImpl implements RefundServiceInter {
                 .orElseThrow(() -> new RuntimeException("Transaction is not found"));
 
         if(transaction.getSender()!=Long.parseLong(senderId)){
-            throw new RuntimeException("Unauthorized");
+            throw new AuthException("Unauthorized");
         }
 
         Transaction transactionRefund = Transaction
